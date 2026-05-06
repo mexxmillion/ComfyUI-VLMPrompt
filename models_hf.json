@@ -1,0 +1,15 @@
+{
+  "base_dir": "LLM/HF",
+  "models": {
+    "Qwen3.5-2B-abliterated": {
+      "repo_id": "huihui-ai/Huihui-Qwen3.5-2B-abliterated",
+      "stop_thinking": true,
+      "vram": { "fp16": 4.5, "8bit": 2.5, "4bit": 1.5 }
+    },
+    "Qwen3.5-4B-Claude-HighIQ-THINKING": {
+      "repo_id": "DavidAU/Qwen3.5-4B-Claude-4.6-HighIQ-THINKING",
+      "stop_thinking": true,
+      "vram": { "fp16": 9.5, "8bit": 5.0, "4bit": 2.5 }
+    }
+  }
+}

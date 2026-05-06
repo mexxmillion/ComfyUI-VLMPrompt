@@ -1,0 +1,23 @@
+[project]
+name = "comfyui-vlmprompt"
+version = "0.1.0"
+description = "ComfyUI custom nodes for local VLM prompt generation with GGUF and Hugging Face backends."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+  "huggingface_hub",
+  "numpy",
+  "pillow",
+  "transformers",
+  "accelerate",
+]
+
+[project.urls]
+Repository = "https://github.com/mexxmillion/ComfyUI-VLMPrompt"
+Issues = "https://github.com/mexxmillion/ComfyUI-VLMPrompt/issues"
+
+[tool.comfy]
+PublisherId = "mexxmillion"
+DisplayName = "ComfyUI-VLMPrompt"
+Icon = ""
