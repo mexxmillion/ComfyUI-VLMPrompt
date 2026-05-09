@@ -429,6 +429,14 @@ class VLMEngine:
         if not prompt:
             prompt = "Describe this image in detail." if vision_mode else "Generate a creative prompt."
 
+        # Dialogue for TTS: preset becomes system prompt, custom_prompt is the user request
+        if preset_prompt == "🗣️ Dialogue for TTS":
+            system_prompt = PRESET_PROMPTS.get(preset_prompt, "")
+            if custom_prompt and custom_prompt.strip():
+                prompt = custom_prompt.strip()
+            else:
+                prompt = "Say something interesting."
+
         # NSFW preset: inject random pose hint when user gives minimal/no custom prompt
         is_nsfw_preset = preset_prompt == "NSFW I2V Tease"
         user_words = len(custom_prompt.split()) if custom_prompt else 0

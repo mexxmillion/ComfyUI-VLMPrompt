@@ -305,6 +305,15 @@ class VLMEngineHF:
         if not prompt:
             prompt = "Describe this image in detail."
 
+        # Dialogue for TTS: preset becomes system instructions, custom_prompt is user request
+        if preset_prompt == "🗣️ Dialogue for TTS":
+            tts_instructions = PRESET_PROMPTS.get(preset_prompt, "")
+            if custom_prompt and custom_prompt.strip():
+                prompt = custom_prompt.strip()
+            else:
+                prompt = "Say something interesting."
+            system_prompt = tts_instructions
+
         if system_prompt and system_prompt.strip():
             prompt = f"{system_prompt.strip()}\n\n{prompt}"
 
