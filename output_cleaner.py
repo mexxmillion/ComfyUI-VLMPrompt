@@ -6,9 +6,14 @@ import re
 _IM_TOKEN_RE = re.compile(
     r"(?i)<\|?im_(start|end)\|?>|<im_(start|end)>|<\|endoftext\|>|<end_of_turn>|<start_of_turn>"
 )
-_THINK_BLOCK_RE = re.compile(r"<think[^>]*>.*?</think>", flags=re.IGNORECASE | re.DOTALL)
-_THINK_OPEN_RE = re.compile(r"<think[^>]*>", flags=re.IGNORECASE)
-_THINK_CLOSE_RE = re.compile(r"</think\s*>", flags=re.IGNORECASE)
+_THINK_BLOCK_RE = re.compile(
+    r"<think(?:ing)?[^>]*>.*?</think(?:ing)?\s*>",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_THINK_SELF_CLOSING_RE = re.compile(r"<think(?:ing)?\s*/\s*>", flags=re.IGNORECASE)
+_THINK_OPEN_RE = re.compile(r"<think(?:ing)?[^>]*>", flags=re.IGNORECASE)
+_THINK_CLOSE_RE = re.compile(r"</think(?:ing)?\s*>", flags=re.IGNORECASE)
+_THINK_TOGGLE_RE = re.compile(r"<\|think_(?:on|off)\|>|/?no_think", flags=re.IGNORECASE)
 
 _CODE_FENCE_RE = re.compile(r"^\s*```[\w-]*\s*$", re.MULTILINE)
 _ROLE_PREFIX_RE = re.compile(
@@ -40,14 +45,24 @@ def clean_output(text: str) -> str:
         # Unclosed thinking block — take only what comes BEFORE the FIRST <|channel>
         cleaned = cleaned.split("<|channel>")[0].strip()
 
-    # ---- Standard <think> blocks (Qwen, etc.) ----
+    # ---- Standard <think> / <thinking> blocks (Qwen, etc.) ----
+    cleaned = _THINK_TOGGLE_RE.sub("", cleaned).strip()
+    cleaned = _THINK_SELF_CLOSING_RE.sub("", cleaned)
+    # Remove complete blocks first.
     cleaned = _THINK_BLOCK_RE.sub("", cleaned)
-    cleaned = _THINK_CLOSE_RE.sub("", cleaned)
+    # If generation started mid-thought and only the closing tag leaked, keep
+    # the answer after the final close instead of preserving hidden reasoning.
+    if _THINK_CLOSE_RE.search(cleaned) and not _THINK_OPEN_RE.search(cleaned):
+        parts = _THINK_CLOSE_RE.split(cleaned)
+        cleaned = parts[-1] if parts[-1].strip() else parts[0]
+    else:
+        # Remove stray closing tags.
+        cleaned = _THINK_CLOSE_RE.sub("", cleaned)
+    # Truncated thinking: open tag present but model hit max_tokens before </think>.
+    # Qwen3.x always emits thinking BEFORE the answer, so everything from <think>
+    # onwards is noise — discard it and keep only what preceded the tag.
     if _THINK_OPEN_RE.search(cleaned):
-        cleaned = _THINK_OPEN_RE.sub("", cleaned)
-        parts = re.split(r"\n\s*\n", cleaned, maxsplit=1)
-        if len(parts) == 2:
-            cleaned = parts[1]
+        cleaned = _THINK_OPEN_RE.split(cleaned, maxsplit=1)[0].strip()
     cleaned = cleaned.strip()
 
     # Remove code fences

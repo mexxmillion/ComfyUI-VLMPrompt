@@ -5,7 +5,6 @@ Loads VLMs (Qwen3.5, etc.) natively via PyTorch — fast GPU inference, no llama
 
 import gc
 import json
-import re
 import time
 from pathlib import Path
 
@@ -54,6 +53,7 @@ HF_MODELS_CATALOG = _load_hf_models_config()
 PRESET_NAMES, PRESET_PROMPTS = _load_prompts_config()
 
 QUANTIZATION_OPTIONS = ["None (FP16/BF16)", "8-bit", "4-bit"]
+_THINKING_TOGGLES = ("<|think_on|>", "<|think_off|>", "/no_think", "no_think")
 
 # ---------------------------------------------------------------------------
 # Utilities
@@ -86,10 +86,19 @@ def _sample_video_frames(video, count: int) -> list:
     return [video[i] for i in idx]
 
 
-def _strip_thinking(text: str) -> str:
-    """Remove <think>...</think> blocks that Qwen3.5 emits."""
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    return text.strip()
+def _has_thinking_toggle(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(toggle in lowered for toggle in _THINKING_TOGGLES)
+
+
+def _disable_qwen_thinking(system_prompt: str, user_prompt: str) -> tuple[str, str]:
+    system_prompt = system_prompt or ""
+    user_prompt = user_prompt or ""
+    combined = f"{system_prompt}\n{user_prompt}"
+    if not _has_thinking_toggle(combined):
+        system_prompt = f"<|think_off|>\n{system_prompt}".strip()
+        user_prompt = f"/no_think\n\n{user_prompt}".strip()
+    return system_prompt, user_prompt
 
 
 def _ensure_model(repo_id: str, base_dir: Path) -> str:
@@ -206,6 +215,7 @@ class VLMEngineHF:
     def _invoke(
         self,
         model_name: str,
+        system_prompt: str,
         prompt: str,
         images: list,
         video_frames: list,
@@ -217,6 +227,11 @@ class VLMEngineHF:
     ) -> str:
         torch.manual_seed(seed)
 
+        entry = (HF_MODELS_CATALOG.get("models") or {}).get(model_name, {})
+        stop_thinking = entry.get("stop_thinking", False)
+        if stop_thinking:
+            system_prompt, prompt = _disable_qwen_thinking(system_prompt, prompt)
+
         content = []
         for img in images:
             content.append({"type": "image", "image": img})
@@ -224,11 +239,10 @@ class VLMEngineHF:
             content.append({"type": "video", "video": video_frames})
         content.append({"type": "text", "text": prompt})
 
-        conversation = [{"role": "user", "content": content}]
-
-        # Suppress thinking tokens for Qwen3.5
-        entry = (HF_MODELS_CATALOG.get("models") or {}).get(model_name, {})
-        stop_thinking = entry.get("stop_thinking", False)
+        conversation = []
+        if system_prompt and system_prompt.strip():
+            conversation.append({"role": "system", "content": system_prompt.strip()})
+        conversation.append({"role": "user", "content": content})
 
         chat_kwargs = {"tokenize": False, "add_generation_prompt": True}
         if stop_thinking:
@@ -275,9 +289,6 @@ class VLMEngineHF:
 
         text = self.processor.tokenizer.decode(new_tokens, skip_special_tokens=True)
 
-        if stop_thinking:
-            text = _strip_thinking(text)
-
         return clean_output(text.strip())
 
     def run(
@@ -314,9 +325,6 @@ class VLMEngineHF:
                 prompt = "Say something interesting."
             system_prompt = tts_instructions
 
-        if system_prompt and system_prompt.strip():
-            prompt = f"{system_prompt.strip()}\n\n{prompt}"
-
         # Collect images
         images = []
         if image is not None:
@@ -335,6 +343,7 @@ class VLMEngineHF:
             self._load_model(model_name, quantization, device)
             text = self._invoke(
                 model_name=model_name,
+                system_prompt=system_prompt,
                 prompt=prompt,
                 images=images,
                 video_frames=vframes,

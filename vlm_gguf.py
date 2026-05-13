@@ -100,6 +100,25 @@ _HANDLER_MAP = {
     "qwen2vl": "Qwen2VLChatHandler",
 }
 
+_QWEN_THINKING_HANDLERS = {"qwen35", "qwen3vl", "qwen25vl", "qwen2vl"}
+_THINKING_TOGGLES = ("<|think_on|>", "<|think_off|>", "/no_think", "no_think")
+
+
+def _has_thinking_toggle(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(toggle in lowered for toggle in _THINKING_TOGGLES)
+
+
+def _disable_qwen_thinking(system_prompt: str, user_prompt: str) -> tuple[str, str]:
+    """Prefer fixed Qwen template control, with /no_think as a fallback."""
+    system_prompt = system_prompt or ""
+    user_prompt = user_prompt or ""
+    combined = f"{system_prompt}\n{user_prompt}"
+    if not _has_thinking_toggle(combined):
+        system_prompt = f"<|think_off|>\n{system_prompt}".strip()
+        user_prompt = f"/no_think\n\n{user_prompt}".strip()
+    return system_prompt, user_prompt
+
 
 def _get_chat_handler_class(handler_key: str):
     class_name = _HANDLER_MAP.get(handler_key)
@@ -206,12 +225,14 @@ class VLMEngine:
         self.llm = None
         self.chat_handler = None
         self.current_signature = None
+        self.handler_key: str | None = None
 
     def clear(self):
         """Full VRAM purge."""
         self.llm = None
         self.chat_handler = None
         self.current_signature = None
+        self.handler_key = None
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -285,8 +306,9 @@ class VLMEngine:
         # Load chat handler for vision (skip entirely in text-only mode)
         has_mmproj = vision_mode and mmproj_path is not None and mmproj_path.exists()
         self.chat_handler = None
+        self.handler_key = entry.get("handler", "qwen35")
         if has_mmproj:
-            handler_key = entry.get("handler", "qwen35")
+            handler_key = self.handler_key
             handler_cls = _get_chat_handler_class(handler_key)
             # Base kwargs all handlers accept
             handler_kwargs = {
@@ -339,6 +361,11 @@ class VLMEngine:
         seed: int,
         stop_tokens: list[str] | None = None,
     ) -> str:
+        # Suppress thinking for text-only Qwen calls. Fixed chat templates honor
+        # <|think_off|>; older templates often honor /no_think.
+        if self.chat_handler is None and self.handler_key in _QWEN_THINKING_HANDLERS:
+            system_prompt, user_prompt = _disable_qwen_thinking(system_prompt, user_prompt)
+
         # Build message content
         if images_b64 and self.chat_handler is not None:
             content = [{"type": "text", "text": user_prompt}]

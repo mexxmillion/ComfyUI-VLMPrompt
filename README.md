@@ -60,6 +60,12 @@ If the Hugging Face backend dependencies are unavailable, ComfyUI still loads th
 
 Prompt presets live in `system_prompts.json`. The browser extension in `web/js/vlmprompt.js` keeps the selected preset and system prompt widget synchronized for the main GGUF nodes.
 
+## Qwen Thinking Tokens
+
+For Qwen text-only runs, the nodes automatically add `<|think_off|>` and `/no_think` controls unless you already supplied a thinking toggle in the system or user prompt. The `<|think_off|>` control is designed to work with fixed Qwen chat templates such as `froggeric/Qwen-Fixed-Chat-Templates`; `/no_think` remains as a fallback for runtimes/templates that recognize it.
+
+The output cleaner also strips common leaked thinking artifacts, including `<think>...</think>`, `<thinking>...</thinking>`, spaced closing tags, self-closing thinking tags, and orphan closing tags.
+
 Muse prompt data lives in:
 
 - `muse_data.json`
